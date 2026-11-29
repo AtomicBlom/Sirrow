@@ -12,7 +12,7 @@ behind one seam, `IAudioDevice`:
 |---|---|---|---|---|
 | Desktop | [`BinaryVibrance.Sirrow.Sdl`](../BinaryVibrance.Sirrow.Sdl) | SDL 3, the system's default output | SDL's audio thread | one device buffer: 480 frames (10 ms) on Windows, the floor of shared-mode WASAPI |
 | Android | [`BinaryVibrance.Sirrow.Android`](../BinaryVibrance.Sirrow.Android) | AAudio, low-latency, exclusive where the device allows | AAudio's callback thread | two bursts: 192 frames (4 ms) on a Galaxy S23 Ultra's exclusive MMAP path |
-| Browser | [`BinaryVibrance.Sirrow.Web`](../BinaryVibrance.Sirrow.Web) | an AudioWorklet | the frame thread, 50 ms ahead of the speaker | the 50 ms lead, by design (see [The browser](#the-browser)) |
+| Browser | [`BinaryVibrance.Sirrow.Web`](../BinaryVibrance.Sirrow.Web) | an AudioWorklet | a thread of the output's own, 40 ms ahead of the speaker (the frame thread, 100 ms ahead, where the runtime isn't threaded) | the lead, by design (see [The browser](#the-browser)) |
 
 `samples/HelloAudio` is a whole app built on all of it: an eight-voice synthesizer played from the keyboard, an
 arpeggiator timed on the audio clock, and a clip fired from the game. It builds as a desktop exe, an Android APK and a
@@ -54,7 +54,7 @@ The app runs the engine through its own lifecycle. These are the calls, and when
 | When | Call |
 |---|---|
 | As the app loads | `new AudioEngine(AudioOutput.Open(options), options)`, which starts the device. `Audio.Device` says what was granted: the backend, the output, the rate and the buffer. |
-| Once a frame, after the frame has started what it plays | `Audio.Update()`: frees the voices that ended, throws what a source threw on the audio thread, and pumps the device. In the browser, that is when the frame's mix is rendered and sent, so an app that skips it plays nothing there. |
+| Once a frame, after the frame has started what it plays | `Audio.Update()`: frees the voices that ended, throws what a source threw on the audio thread, and pumps the device. In a browser whose runtime isn't threaded, that is when the frame's mix is rendered and sent, so an app that skips it plays nothing there. |
 | As the app leaves the screen, and comes back | `Audio.Pause()` and `Audio.Resume()`. Voices hold where they are. |
 | As the window or tab loses or regains focus | `Audio.SetFocused(focused)`: the output fades to `AudioOptions.UnfocusedVolume` and back (see below). |
 | As the app closes | `Audio.Dispose()`, which closes the device. |
@@ -69,7 +69,7 @@ Every value is a request the platform meets as closely as it can. `Audio.Device`
 | Option | Default | Meaning |
 |---|---|---|
 | `SampleRate` | 0 (the device's own) | The mixing rate. Any rate but the device's own makes the platform resample, which adds latency. |
-| `BufferFrames` | 0 (the smallest the backend offers) | The device buffer, which is the latency the mixer adds. Raise it only if the output crackles on a slow device. In the browser it is the lead ahead of the speaker. |
+| `BufferFrames` | 0 (the smallest the backend offers) | The device buffer, which is the latency the mixer adds. Raise it only if the output crackles on a slow device. In the browser it is the lead ahead of the speaker: 40 ms, or 100 ms where the runtime isn't threaded. |
 | `MaxVoices` | 64 | Voices playing at once, clips and sources together. A play past it is dropped (see [Voices](#3-voices)). |
 | `MaxBuses` | 16 | Buses, the master bus included. |
 | `MaxDucks` | 8 | Ducks (see [Ducking](#ducking)). |
@@ -137,7 +137,7 @@ _theme.Dispose(); // once it has faded, or when the game is done with it
   frames hold exactly its samples).
 - **Decoding never happens on the audio thread.** The engine's worker thread decodes about half a second ahead into a
   lock-free ring, waking every 10 ms, and the audio thread reads the ring. With `AudioWork.Update` (and in the browser,
-  where the mix runs on the frame thread, by default), `Audio.Update()` decodes ahead instead. A play decodes the first 100 ms on the calling
+  by default), `Audio.Update()` decodes ahead instead. A play decodes the first 100 ms on the calling
   thread, so the stream has sound from its first block.
 - **A file at another rate is converted as it plays,** by the same curve clips are converted with. A 44.1 kHz file
   plays at the right pitch and speed on a 48 kHz device.
@@ -501,7 +501,7 @@ allocations, as Kaldra's render loop is, keeps its audio safe as well.
 | `ActiveVoices`, `DroppedVoices` | Voices playing now, and plays dropped because every voice was busy. |
 | `Peak` | The loudest sample of the last buffer, before the clip to -1..1. |
 | `RenderLoad`, `MaxRenderLoad` | How long the last render took, as a fraction of the time its samples last (0.1 is 10% of the deadline), and the highest since the first quarter second (or since `Audio.ResetMaxRenderLoad()`, which a display showing each second's peak calls once a frame or once a second). Near 1, the output drops out. |
-| `DeviceUnderruns` | How many times the output ran out of samples since it opened, as the platform counts them (`IAudioDevice.Underruns`): each is a click or a gap. AAudio counts them (its xruns, carried across a reopen); SDL and the browser don't, and report -1. |
+| `DeviceUnderruns` | How many times the output ran out of samples since it opened, as the platform counts them (`IAudioDevice.Underruns`): each is a click or a gap. AAudio counts them (its xruns, carried across a reopen), and the browser's worklet each time it runs dry after it has started; SDL doesn't, and reports -1. |
 
 On Android the load reads high for the work done: AAudio runs its callback on a thread the scheduler keeps on a slow,
 clocked-down core until the load asks for more, against a deadline of a burst or two (2 ms at 96 frames). A mix that
@@ -548,21 +548,33 @@ high-priority callback thread.
 
 ### The browser
 
-The .NET runtime can't run on the browser's audio thread, so `BinaryVibrance.Sirrow.Web` turns the usual arrangement around. The
-mix runs on the frame thread, once a frame, in `AudioEngine.Update`. It tops up an AudioWorklet's queue to a lead of 50 ms
-ahead of the speaker (`AudioOptions.BufferFrames` sets it), and the worklet plays from that queue on the browser's
-audio thread. The lead is the web's latency, and it is what rides out a late frame: a frame later than the lead is
-heard as a gap.
+The .NET runtime can't run on the browser's audio thread, so `BinaryVibrance.Sirrow.Web` mixes on a .NET thread a lead
+ahead of the speaker, and an AudioWorklet plays what it mixes on the browser's audio thread. The lead is the web's
+latency, and what it rides out depends on where the mix runs, which the output chooses as it opens:
 
-Because the mix runs on the frame thread, a source's `Render` runs there too. The rules for `Render` and the lock-free
-types work the same, so a source written for the desktop runs unchanged.
+- **A shared ring**, where the runtime is threaded and its memory a SharedArrayBuffer (the page cross-origin isolated):
+  the output mixes on a thread of its own into a ring in the runtime's memory, 40 ms ahead, and the worklet reads the
+  ring in place. The two share the positions written and read through `Atomics`, and nothing passes through the page's
+  thread. This is the desktop's arrangement, with the output's thread in place of the device's: the frame thread only
+  sends commands, and a long frame doesn't empty the ring. Its thread is made as the engine opens: in the browser a
+  thread made while the app runs can hang its frames, and the runtime keeps four of the page's workers spare, making
+  another (and hanging) as soon as fewer are left, so the page must boot enough of them for every thread the app runs.
+- **Posted**, otherwise: the mix runs on the frame thread, once a frame, in `AudioEngine.Update`, and each frame's samples
+  are posted through the page to the worklet, 100 ms ahead. A post reaches the worklet some 40 ms after the page counts
+  it as sent, so less than that runs dry now and then, and a frame later than the lead is heard as a gap. A source's
+  `Render` runs on the frame thread too.
+
+Either way the rules for `Render` and the lock-free types work the same, so a source written for the desktop runs
+unchanged.
 
 - **A page makes sound only after the player's first click, tap or key.** `sirrow-audio.js` listens for it and resumes
-  the AudioContext. Until then the mix keeps time (voices advance and end) and sends nothing.
-- When the frame loop stalls (a background tab), the mix skips the time it missed, a quarter second at most, rather
-  than rendering the whole gap at once.
-- `__sirrowAudio()` at the browser's console reports the output's state, its rate and latencies, and the frames sent and
-  played (sent minus played is how far the mix runs ahead of the speaker).
+  the AudioContext, and says each change of its state at the console. Until it runs the mix keeps time (voices advance
+  and end) and sends nothing.
+- When the mix can't keep up for a while (a background tab, which the browser gives few frames and slow timers), it
+  skips the time it missed, a quarter second at most, rather than rendering the whole gap at once.
+- `IAudioDevice.Underruns` (`AudioStats.DeviceUnderruns`) counts the times the worklet ran dry after it started playing.
+- `__sirrowAudio()` at the browser's console reports the output's state, its rate and latencies, which way it plays,
+  what is queued ahead of the speaker, and its underruns and the silence played for them.
 - `WebAudio.RegisterAsync` loads the `sirrow-audio` JS module itself (from `_content/BinaryVibrance.Sirrow.Web/`), so the page needs
   nothing added, whoever boots the runtime.
 
@@ -571,7 +583,7 @@ types work the same, so a source written for the desktop runs unchanged.
 An output is an `IAudioDevice`, registered with `AudioOutput.Register(name, open)`, where `open` returns the device
 opened for the options or null with the reason it couldn't. Once started, a device asks the renderer for interleaved
 stereo 32-bit float at its `SampleRate`, on a thread of its own, or in `Pump`, which `AudioEngine.Update` calls once a
-frame (the browser's does that), and it pauses and resumes on request.
+frame (the browser's does that where its runtime isn't threaded), and it pauses and resumes on request.
 
 An `AudioEngine` also works on its own, over any `IAudioDevice`. `OfflineAudioDevice` renders only when asked, on the
 caller's thread: for tests, for rendering to a file faster than real time, and for a host that pumps audio itself.
