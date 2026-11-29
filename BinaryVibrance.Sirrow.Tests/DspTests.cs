@@ -425,4 +425,90 @@ public class DspTests
 		envelope.IsIdle.ShouldBeFalse();
 		envelope.Level.ShouldBe(0.001f, 1e-6f);
 	}
+
+	[Test]
+	public void A_steady_decay_falls_evenly_in_decibels_and_holds_at_the_sustain()
+	{
+		// 60 dB over 0.6 s is 100 dB a second: halfway to a sustain 20 dB down at 0.1 s, there at 0.2 s, and held there
+		var envelope = new Envelope();
+		envelope.Prepare(EnvelopeShape.Adsr(0.0005f, 0.6f, 0.1f, 0.2f, steady: true), Rate);
+		envelope.Gate(true);
+		double Db() => 20 * Math.Log10(envelope.Level);
+		var sample = 0;
+		void To(double seconds) { for (; sample < (int)(seconds * Rate); sample++) envelope.Next(); }
+
+		To(0.1005);
+		Db().ShouldBe(-10, 0.1);
+		To(0.19);
+		Db().ShouldBe(-19, 0.1);
+		To(0.21);
+		envelope.Level.ShouldBe(0.1f);
+		To(1.0);
+		envelope.Level.ShouldBe(0.1f);
+		envelope.IsIdle.ShouldBeFalse();
+	}
+
+	[Test]
+	public void A_fall_carries_a_held_note_down_from_its_sustain()
+	{
+		// Steady to 0.5 (6 dB down) in 0.06 s, then 60 dB more over the fall's 2 s, while still held
+		var envelope = new Envelope();
+		envelope.Prepare(EnvelopeShape.Adsr(0.0005f, 0.6f, 0.5f, 0.2f, fall: 2f, steady: true), Rate);
+		envelope.Gate(true);
+		for (var i = 0; i < (int)(1.0605 * Rate); i++)
+			envelope.Next();
+		(20 * Math.Log10(envelope.Level)).ShouldBe(-6.02 - 30, 0.1);
+		for (var i = 0; i < 2 * Rate; i++)
+			envelope.Next();
+		envelope.IsIdle.ShouldBeTrue();
+	}
+
+	[Test]
+	public void An_easing_decay_with_a_fall_heads_for_a_sinking_sustain_and_goes_idle()
+	{
+		// Eased toward 0.5, which itself falls 60 dB a second: well past the decay it sits on the sinking target
+		var envelope = new Envelope();
+		envelope.Prepare(EnvelopeShape.Adsr(0.0005f, 0.05f, 0.5f, 0.2f, fall: 1f), Rate);
+		envelope.Gate(true);
+		for (var i = 0; i < Rate / 2; i++)
+			envelope.Next();
+		(20 * Math.Log10(envelope.Level)).ShouldBe(-6.02 - 30, 0.5);
+		for (var i = 0; i < 2 * Rate; i++)
+			envelope.Next();
+		envelope.IsIdle.ShouldBeTrue();
+		envelope.Level.ShouldBe(0f);
+	}
+
+	[Test]
+	public void A_fall_and_a_steady_decay_fill_a_block_as_sample_by_sample()
+	{
+		foreach (var shape in new[]
+		{
+			EnvelopeShape.Adsr(0.01f, 0.3f, 0.4f, 0.1f, fall: 0.8f, steady: true),
+			EnvelopeShape.Adsr(0.01f, 0.3f, 0.4f, 0.1f, steady: true),
+			EnvelopeShape.Adsr(0.01f, 0.3f, 0f, 0.1f, steady: true),
+			EnvelopeShape.Adsr(0.01f, 0.3f, 0.4f, 0.1f, fall: 0.8f),
+		})
+		{
+			var one = new Envelope();
+			var block = new Envelope();
+			one.Prepare(shape, Rate);
+			block.Prepare(shape, Rate);
+			one.Gate(true);
+			block.Gate(true);
+			var levels = new float[100];
+			for (var b = 0; b < Rate * 2 / 100; b++)
+			{
+				if (b == Rate / 100)
+				{
+					one.Gate(false);
+					block.Gate(false);
+				}
+				block.Fill(levels);
+				foreach (var level in levels)
+					one.Next().ShouldBe(level);
+			}
+			block.IsIdle.ShouldBe(one.IsIdle);
+		}
+	}
 }
