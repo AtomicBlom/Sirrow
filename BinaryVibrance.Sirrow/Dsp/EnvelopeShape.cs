@@ -7,8 +7,22 @@ namespace BinaryVibrance.Sirrow.Dsp;
 /// <param name="Release">Seconds for the fall to silence after the note is let go to cover 60 dB.</param>
 public readonly record struct EnvelopeShape(float Attack, float Decay, float Sustain, float Release)
 {
-	/// <summary>An attack, decay, sustain and release, as given.</summary>
-	public static EnvelopeShape Adsr(float attack, float decay, float sustain, float release) => new(attack, decay, sustain, release);
+	/// <summary>
+	/// Seconds for the level held to fall 60 dB while the note is still held, as an FM chip's second decay does: 0 (the
+	/// default) holds at <see cref="Sustain"/> for as long as the note is.
+	/// </summary>
+	public float Fall { get; init; }
+
+	/// <summary>
+	/// Whether the decay falls at a steady rate in decibels until it reaches <see cref="Sustain"/>, as an FM chip's does, then
+	/// holds there or falls on by <see cref="Fall"/>. By default it eases toward the sustain, fast at first and slower as it
+	/// nears it, and a <see cref="Fall"/> lowers the level it eases toward.
+	/// </summary>
+	public bool Steady { get; init; }
+
+	/// <summary>An attack, decay, sustain and release, as given, falling while held and decaying steadily if asked to.</summary>
+	public static EnvelopeShape Adsr(float attack, float decay, float sustain, float release, float fall = 0f, bool steady = false) =>
+		new(attack, decay, sustain, release) { Fall = fall, Steady = steady };
 
 	/// <summary>
 	/// A struck sound: at once to full, then dying away over <paramref name="seconds"/> whether held or not. (Named for
