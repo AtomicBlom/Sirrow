@@ -1,6 +1,6 @@
 # BinaryVibrance.Sirrow.Web
 
-The browser's audio output for Sirrow: an AudioWorklet the mix is sent to once a frame. It needs no engine. Any
+The browser's audio output for Sirrow: an AudioWorklet playing what the mixer renders a lead ahead of it. It needs no engine. Any
 browser app (WebAssembly) with an `AudioEngine` can play through it.
 
 ```csharp
@@ -17,10 +17,12 @@ audio.Update();
 `RegisterAsync` loads the package's page module, `_content/BinaryVibrance.Sirrow.Web/sirrow-audio.js`, which loads its worklet,
 `sirrow-audio-worklet.js`, beside it. Nothing has to be added to the page.
 
-- **Where the mix runs:** the .NET runtime can't run on the browser's audio thread, so the mix runs on the frame's
-  thread, in `AudioEngine.Update`, 50 ms ahead of the speaker. The worklet plays what it is sent, so a late frame is
-  ridden out, and that lead is the web's latency. An app that doesn't call `Update` once a frame plays nothing.
+- **Where the mix runs:** the .NET runtime can't run on the browser's audio thread. Where the runtime is threaded (a
+  cross-origin isolated page), the output mixes on a thread of its own into a ring in the runtime's memory, 40 ms ahead,
+  which the worklet reads in place; the page must boot enough workers for that thread, as for any. Otherwise the mix
+  runs on the frame's thread, in `AudioEngine.Update`, and is posted to the worklet 100 ms ahead; an app that doesn't
+  call `Update` once a frame plays nothing there. Sirrow's `docs/audio.md`, "The browser", has why.
 - **The first gesture:** a browser lets a page make sound only after the player's first click, tap or key. Until then
   the mix keeps its time (voices advance and end) and sends nothing.
-- **Debugging:** `__sirrowAudio()` at the console says what the output is doing: its state, its rate, and the frames sent
-  and played.
+- **Debugging:** `__sirrowAudio()` at the console says what the output is doing: its state, its rate, which way it plays,
+  what is queued, and the times it ran dry, which `IAudioDevice.Underruns` counts too.

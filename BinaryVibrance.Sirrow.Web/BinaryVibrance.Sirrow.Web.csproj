@@ -15,7 +15,7 @@
 	</ItemGroup>
 	<PropertyGroup Label="NuGet">
 		<PackageId>BinaryVibrance.Sirrow.Web</PackageId>
-		<Description>The browser audio output for Sirrow: an AudioWorklet the mix is sent to once a frame.</Description>
+		<Description>The browser audio output for Sirrow: an AudioWorklet reading the mix from a ring in the runtime's shared memory, or sent it once a frame.</Description>
 		<PackageTags>audio;webaudio;audioworklet;wasm;browser;gamedev;dotnet</PackageTags>
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>
 	</PropertyGroup>
