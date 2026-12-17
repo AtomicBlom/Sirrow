@@ -7,7 +7,7 @@ name: iOS
 # (Sideloadly, AltStore).
 on:
   push:
-    branches: [master]
+    branches: [master, ios]
   pull_request:
   workflow_dispatch:
 
