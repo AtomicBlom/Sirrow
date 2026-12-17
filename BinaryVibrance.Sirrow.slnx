@@ -1,6 +1,7 @@
 <Solution>
   <Project Path="BinaryVibrance.Sirrow.Sdl/BinaryVibrance.Sirrow.Sdl.csproj" />
   <Project Path="BinaryVibrance.Sirrow.Tests/BinaryVibrance.Sirrow.Tests.csproj" />
+  <Project Path="BinaryVibrance.Sirrow.iOS/BinaryVibrance.Sirrow.iOS.csproj" />
   <Project Path="BinaryVibrance.Sirrow.Web/BinaryVibrance.Sirrow.Web.csproj" />
   <Project Path="BinaryVibrance.Sirrow/BinaryVibrance.Sirrow.csproj" />
 </Solution>

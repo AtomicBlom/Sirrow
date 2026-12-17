@@ -2,8 +2,9 @@ namespace BinaryVibrance.Sirrow;
 
 /// <summary>
 /// An output device as a platform's backend opens it: the seam between the mixer and the platform's audio API (SDL 3 on
-/// the desktop, AAudio on Android, an AudioWorklet in the browser). A device owns the thread audio is rendered on and
-/// asks its <see cref="IAudioRenderer"/> for samples there. It never mixes: everything audible is the renderer's.
+/// the desktop, AAudio on Android, RemoteIO on iOS, an AudioWorklet in the browser). A device owns the thread audio is
+/// rendered on and asks its <see cref="IAudioRenderer"/> for samples there. It never mixes: everything audible is the
+/// renderer's.
 /// </summary>
 /// <remarks>
 /// Samples are always interleaved stereo 32-bit float at <see cref="SampleRate"/>; a backend whose device wants another
@@ -12,7 +13,7 @@ namespace BinaryVibrance.Sirrow;
 /// </remarks>
 public interface IAudioDevice : IDisposable
 {
-	/// <summary>The backend's name: "SDL", "AAudio", "WebAudio", "Null", "Offline".</summary>
+	/// <summary>The backend's name: "SDL", "AAudio", "RemoteIO", "WebAudio", "Null", "Offline".</summary>
 	string Backend { get; }
 
 	/// <summary>The output's name as the platform reports it, or why there is no output (for a null device).</summary>

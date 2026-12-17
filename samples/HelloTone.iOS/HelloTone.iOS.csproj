@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<!--
+		Sirrow's iOS output proved on an iPhone or iPad: an app that plays a 440 Hz tone through IOSAudio's RemoteIO unit
+		and writes, once a second, how many times the unit has called for samples. It needs no engine, only UIKit for a
+		window. Built on a Mac with Xcode and the ios workload:
+			dotnet build samples/HelloTone.iOS -c Release -r iossimulator-arm64     → an .app for the simulator
+			dotnet publish samples/HelloTone.iOS -c Release -r ios-arm64            → an .ipa for a device (signing aside)
+		Kept out of BinaryVibrance.Sirrow.slnx, so the desktop build never needs the ios workload. The iOS workflow runs
+		it in an iPad simulator.
+	-->
+	<PropertyGroup>
+		<OutputType>Exe</OutputType>
+		<TargetFramework>net11.0-ios</TargetFramework>
+		<SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+		<RootNamespace>HelloTone</RootNamespace>
+		<IsPackable>false</IsPackable>
+		<ApplicationId>com.atomicblom.sirrow.hellotone</ApplicationId>
+		<ApplicationTitle>Hello Tone</ApplicationTitle>
+		<ApplicationVersion>1</ApplicationVersion>
+		<ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+		<AppBundleManifest>Info.plist</AppBundleManifest>
+	</PropertyGroup>
+	<ItemGroup>
+		<ProjectReference Include="..\..\BinaryVibrance.Sirrow.iOS\BinaryVibrance.Sirrow.iOS.csproj" />
+	</ItemGroup>
+</Project>

@@ -12,6 +12,7 @@ behind one seam, `IAudioDevice`:
 |---|---|---|---|---|
 | Desktop | [`BinaryVibrance.Sirrow.Sdl`](../BinaryVibrance.Sirrow.Sdl) | SDL 3, the system's default output | SDL's audio thread | one device buffer: 480 frames (10 ms) on Windows, the floor of shared-mode WASAPI |
 | Android | [`BinaryVibrance.Sirrow.Android`](../BinaryVibrance.Sirrow.Android) | AAudio, low-latency, exclusive where the device allows | AAudio's callback thread | two bursts: 192 frames (4 ms) on a Galaxy S23 Ultra's exclusive MMAP path |
+| iPhone, iPad | [`BinaryVibrance.Sirrow.iOS`](../BinaryVibrance.Sirrow.iOS) | a RemoteIO audio unit, in the session category the app registers | the unit's real-time thread | the session's buffer, 256 frames (5.3 ms at 48 kHz) asked for |
 | Browser | [`BinaryVibrance.Sirrow.Web`](../BinaryVibrance.Sirrow.Web) | an AudioWorklet | a thread of the output's own, 40 ms ahead of the speaker (the frame thread, 100 ms ahead, where the runtime isn't threaded) | the lead, by design (see [The browser](#the-browser)) |
 
 `samples/HelloAudio` is a whole app built on all of it: an eight-voice synthesizer played from the keyboard, an
@@ -30,6 +31,7 @@ Each of the app's entry points registers its platform's output, once, before any
 ```csharp
 SdlAudio.Register();            // the desktop's Main (BinaryVibrance.Sirrow.Sdl)
 AndroidAudio.Register();        // the Android activity (BinaryVibrance.Sirrow.Android)
+IOSAudio.Register();            // the iOS app's Main (BinaryVibrance.Sirrow.iOS)
 await WebAudio.RegisterAsync(); // the browser's Main (BinaryVibrance.Sirrow.Web): loads its page module
 ```
 
@@ -501,7 +503,7 @@ allocations, as Kaldra's render loop is, keeps its audio safe as well.
 | `ActiveVoices`, `DroppedVoices` | Voices playing now, and plays dropped because every voice was busy. |
 | `Peak` | The loudest sample of the last buffer, before the clip to -1..1. |
 | `RenderLoad`, `MaxRenderLoad` | How long the last render took, as a fraction of the time its samples last (0.1 is 10% of the deadline), and the highest since the first quarter second (or since `Audio.ResetMaxRenderLoad()`, which a display showing each second's peak calls once a frame or once a second). Near 1, the output drops out. |
-| `DeviceUnderruns` | How many times the output ran out of samples since it opened, as the platform counts them (`IAudioDevice.Underruns`): each is a click or a gap. AAudio counts them (its xruns, carried across a reopen), and the browser's worklet each time it runs dry after it has started; SDL doesn't, and reports -1. |
+| `DeviceUnderruns` | How many times the output ran out of samples since it opened, as the platform counts them (`IAudioDevice.Underruns`): each is a click or a gap. AAudio counts them (its xruns, carried across a reopen), and the browser's worklet each time it runs dry after it has started; SDL and RemoteIO don't, and report -1. |
 
 On Android the load reads high for the work done: AAudio runs its callback on a thread the scheduler keeps on a slow,
 clocked-down core until the load asks for more, against a deadline of a burst or two (2 ms at 96 frames). A mix that
@@ -545,6 +547,27 @@ high-priority callback thread.
   C# callbacks. The built libraries for `arm64-v8a` and `x86_64`, linked for 16 KB pages, are checked in under
   `Native/lib/`, so building needs no NDK. Rebuild them with `pwsh BinaryVibrance.Sirrow.Android/Native/build.ps1` after
   changing `loom_aaudio.c`.
+
+### iPhone and iPad
+
+`BinaryVibrance.Sirrow.iOS` sets up the app's audio session and opens a RemoteIO audio unit on whatever output the
+session plays to, taking 32-bit float interleaved stereo at the session's own rate (or the rate the options ask for,
+which the unit converts from). The mixer renders straight into the unit's buffer on its real-time thread.
+
+- **The session's category** is the one `IOSAudio.Register` is given: `Playback` (the default; it plays with the
+  Ring/Silent switch at silent and stops other apps' audio) or `Ambient` (the switch silences it, and other apps play on
+  beneath it). The session is made active as the output opens and given back as it closes.
+- **The buffer** asked for is the options' `BufferFrames`, or 256 frames, as a preference: iOS chooses, and
+  `Device.BufferFrames` says what. With the screen locked iOS asks for up to 4096 frames at once, which the unit allows.
+- **Interruptions** (a call, an alarm, another app taking the output) stop the unit. When one ends, the session is made
+  active again and the unit started again if the app was playing. Each is logged to the standard error as `[Sirrow] …`.
+- **No bindings.** AudioToolbox is called through its exports and `AVAudioSession` through the Objective-C runtime
+  (`objc_msgSend` cast to each method's signature), and the interruption notification arrives in an Objective-C block
+  made by hand. So the package is a plain `net11.0` library that builds anywhere, and it loads nothing of Apple's until
+  an iOS app opens its output. The render callback is an `[UnmanagedCallersOnly]` function the unit calls directly.
+
+`samples/HelloTone.iOS` plays a tone through it, and the `iOS` workflow runs that in an iPad simulator on a
+GitHub-hosted Mac and keeps an unsigned `.ipa` for a device.
 
 ### The browser
 

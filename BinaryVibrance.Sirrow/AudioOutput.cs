@@ -7,6 +7,7 @@ namespace BinaryVibrance.Sirrow;
 /// <code>
 /// SdlAudio.Register();        // the desktop (BinaryVibrance.Sirrow.Sdl)
 /// AAudioOutput.Register();    // Android (BinaryVibrance.Sirrow.Android)
+/// IOSAudio.Register();        // iPhone and iPad (BinaryVibrance.Sirrow.iOS)
 /// WebAudio.Register();        // the browser (BinaryVibrance.Sirrow.Web)
 ///
 /// var options = new AudioOptions();
