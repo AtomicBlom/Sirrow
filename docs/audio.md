@@ -12,7 +12,7 @@ behind one seam, `IAudioDevice`:
 |---|---|---|---|---|
 | Desktop | [`BinaryVibrance.Sirrow.Sdl`](../BinaryVibrance.Sirrow.Sdl) | SDL 3, the system's default output | SDL's audio thread | one device buffer: 480 frames (10 ms) on Windows, the floor of shared-mode WASAPI |
 | Android | [`BinaryVibrance.Sirrow.Android`](../BinaryVibrance.Sirrow.Android) | AAudio, low-latency, exclusive where the device allows | AAudio's callback thread | two bursts: 192 frames (4 ms) on a Galaxy S23 Ultra's exclusive MMAP path |
-| iPhone, iPad | [`BinaryVibrance.Sirrow.iOS`](../BinaryVibrance.Sirrow.iOS) | a RemoteIO audio unit, in the session category the app registers | the unit's real-time thread | the session's buffer, 256 frames (5.3 ms at 48 kHz) asked for |
+| iPhone, iPad | [`BinaryVibrance.Sirrow.iOS`](../BinaryVibrance.Sirrow.iOS) | a RemoteIO audio unit, in the session category the app registers | the unit's real-time thread | the session's buffer: 256 frames (5.3 ms at 48 kHz) asked for, not yet measured on a device (the iPad simulator calls for 512) |
 | Browser | [`BinaryVibrance.Sirrow.Web`](../BinaryVibrance.Sirrow.Web) | an AudioWorklet | a thread of the output's own, 40 ms ahead of the speaker (the frame thread, 100 ms ahead, where the runtime isn't threaded) | the lead, by design (see [The browser](#the-browser)) |
 
 `samples/HelloAudio` is a whole app built on all of it: an eight-voice synthesizer played from the keyboard, an
@@ -556,18 +556,36 @@ which the unit converts from). The mixer renders straight into the unit's buffer
 
 - **The session's category** is the one `IOSAudio.Register` is given: `Playback` (the default; it plays with the
   Ring/Silent switch at silent and stops other apps' audio) or `Ambient` (the switch silences it, and other apps play on
-  beneath it). The session is made active as the output opens and given back as it closes.
+  beneath it). Under `Playback`, an app plays on in the background or with the screen locked only with `audio` in its
+  `Info.plist`'s `UIBackgroundModes`; without it, iOS suspends the app as it leaves the screen. The session is made
+  active as the output opens. Several outputs share it, and the last to close gives it back, telling the apps it
+  interrupted that they may play again.
 - **The buffer** asked for is the options' `BufferFrames`, or 256 frames, as a preference: iOS chooses, and
-  `Device.BufferFrames` says what. With the screen locked iOS asks for up to 4096 frames at once, which the unit allows.
-- **Interruptions** (a call, an alarm, another app taking the output) stop the unit. When one ends, the session is made
-  active again and the unit started again if the app was playing. Each is logged to the standard error as `[Sirrow] …`.
+  `Device.BufferFrames` says what, read again as the route changes (a Bluetooth output's is far larger) and as the unit
+  starts. With the screen locked iOS asks for up to 4096 frames at once, which the unit allows.
+- **Interruptions** (a call, an alarm, another app's audio that doesn't mix) stop the unit. When one ends with iOS
+  saying the app may play on (its ShouldResume option), the unit starts again if the app was playing. When one ends
+  without it, the user has turned to other sound, so the output waits for the app to become active or resume rather
+  than take the output back. A late notice that the session was taken while the app was suspended (iOS 14.5 to 15)
+  starts the unit again at once.
+- **A session iOS won't make active is no error.** iOS refuses while a call holds the output, and refuses `Playback`
+  from the background (a resume in `sceneWillEnterForeground` can be early enough). The output stays silent and starts
+  at the next chance: the app becoming active, an interruption ending with ShouldResume, or the app's next resume.
+  `Audio.Resume()` doesn't throw for it, and an app opened during a call has its RemoteIO output, silent until the call
+  ends.
+- **When the media services reset**, every audio unit dies. The session's category is set again, and the unit is made
+  again at the same rate, playing on if it was.
+- **A change of route** is RemoteIO's to follow. It converts as the output's rate changes, so the engine's never does.
+- Each of these is logged to the standard error as `[Sirrow] …`.
 - **No bindings.** AudioToolbox is called through its exports and `AVAudioSession` through the Objective-C runtime
-  (`objc_msgSend` cast to each method's signature), and the interruption notification arrives in an Objective-C block
-  made by hand. So the package is a plain `net11.0` library that builds anywhere, and it loads nothing of Apple's until
-  an iOS app opens its output. The render callback is an `[UnmanagedCallersOnly]` function the unit calls directly.
+  (`objc_msgSend` cast to each method's signature), and the session's notifications arrive in Objective-C blocks made by
+  hand. So the package is a plain `net11.0` library that builds anywhere, and it loads nothing of Apple's until an iOS
+  app opens its output; anywhere else, or where a framework is missing, it declines to open with the reason. The render
+  callback is an `[UnmanagedCallersOnly]` function the unit calls directly.
 
-`samples/HelloTone.iOS` plays a tone through it, and the `iOS` workflow runs that in an iPad simulator on a
-GitHub-hosted Mac and keeps an unsigned `.ipa` for a device.
+`samples/HelloTone.iOS` plays a tone through it and puts it through an interruption as iOS would post one: silent while
+it lasts, playing again after. The `iOS` workflow runs that in an iPad simulator on a GitHub-hosted Mac and keeps an
+unsigned `.ipa` for a device.
 
 ### The browser
 
@@ -613,8 +631,9 @@ caller's thread: for tests, for rendering to a file faster than real time, and f
 `OfflineSession` wraps one, keeping what it renders ([effects.md](effects.md)).
 `BinaryVibrance.Sirrow.Tests` tests the mixer through it (`AudioEngineTests`, `AudioEffectTests`, `AudioDuckTests`, `Audio3DTests`, `AudioStreamTests`, `AudioEventQueueTests`,
 `WavDecoderTests`, `VorbisDecoderTests`, `FlacDecoderTests`), opening an output and pumping it through
-`AudioOutputTests`, and the real SDL device through `SdlAudioDeviceTests`, which skip where SDL3 or an output is
-missing.
+`AudioOutputTests`, the real SDL device through `SdlAudioDeviceTests`, which skip where SDL3 or an output is missing, and of the iOS
+output what runs without iOS: when its unit plays, against interruptions, refusals and resets (`RemoteIOLifecycleTests`),
+and its notices, shared session and struct layouts (`RemoteIOInteropTests`).
 
 ---
 

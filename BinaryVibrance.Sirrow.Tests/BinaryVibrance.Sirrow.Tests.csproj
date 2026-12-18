@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Sirrow's tests: the mixer, decoders and outputs (BinaryVibrance.Sirrow, .Sdl), its effects and building blocks,
-       and rendering offline. Nothing of an engine's: what these test needs no window or GPU. -->
+  <!-- Sirrow's tests: the mixer, decoders and outputs (BinaryVibrance.Sirrow, .Sdl, and of .iOS what runs without iOS),
+       its effects and building blocks, and rendering offline. Nothing of an engine's: what these test needs no window or
+       GPU. -->
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -29,6 +30,7 @@
   <ItemGroup>
     <ProjectReference Include="..\BinaryVibrance.Sirrow\BinaryVibrance.Sirrow.csproj" />
     <ProjectReference Include="..\BinaryVibrance.Sirrow.Sdl\BinaryVibrance.Sirrow.Sdl.csproj" />
+    <ProjectReference Include="..\BinaryVibrance.Sirrow.iOS\BinaryVibrance.Sirrow.iOS.csproj" />
   </ItemGroup>
 
 </Project>

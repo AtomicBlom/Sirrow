@@ -11,7 +11,7 @@ namespace BinaryVibrance.Sirrow.iOS;
 /// </summary>
 internal static unsafe class ObjC
 {
-	private const string ObjCLibrary = "/usr/lib/libobjc.A.dylib";
+	internal const string ObjCLibrary = "/usr/lib/libobjc.A.dylib";
 
 	private static readonly nint Library = NativeLibrary.Load(ObjCLibrary);
 
@@ -83,10 +83,28 @@ internal static unsafe class ObjC
 	}
 
 	/// <summary>
+	/// As <see cref="SendWithError(nint, nint, nint)"/>, for a <c>BOOL</c> value with options,
+	/// <c>- (BOOL)setX:(BOOL)value withOptions:(NSUInteger)options error:(NSError **)error</c>.
+	/// </summary>
+	public static string SendWithError(nint receiver, nint selector, bool a, nuint options)
+	{
+		nint error = 0;
+		var ok = ((delegate* unmanaged<nint, nint, byte, nuint, nint*, byte>)MsgSend)(receiver, selector, a ? (byte)1 : (byte)0, options, &error);
+		return ok != 0 ? "" : Describe(error);
+	}
+
+	/// <summary>
 	/// The value of an exported <c>NSString *const</c> (a framework's named constant, as
 	/// <c>AVAudioSessionCategoryPlayback</c>), or throw when the library has no such export.
 	/// </summary>
 	public static nint Constant(nint library, string name) => *(nint*)NativeLibrary.GetExport(library, name);
+
+	/// <summary>
+	/// As <see cref="Constant"/>, or 0 where the library has no such export: a key that only some versions of iOS have, or
+	/// one a later version dropped.
+	/// </summary>
+	public static nint TryConstant(nint library, string name) =>
+		NativeLibrary.TryGetExport(library, name, out var address) ? *(nint*)address : 0;
 
 	/// <summary>The text of an <c>NSString</c>, or null for a null one.</summary>
 	public static string? ToManaged(nint nsString)

@@ -6,35 +6,43 @@ namespace BinaryVibrance.Sirrow.iOS;
 /// The iPhone's and iPad's audio output: a RemoteIO audio unit taking 32-bit float interleaved stereo at the session's own
 /// rate (or the rate the options ask for, which the unit converts from), with the session's buffer asked for at
 /// <see cref="DefaultBufferFrames"/> unless the options say otherwise. The unit calls back on its own real-time thread
-/// with the output's buffer, and the mixer renders straight into it. When an interruption ends (a call, an alarm), the
-/// session is made active again and the unit started again, if it was playing.
+/// with the output's buffer, and the mixer renders straight into it. When it plays is <see cref="RemoteIOLifecycle"/>'s to
+/// decide, from the app's requests and the session's events. After a reset of the media services the unit is made again
+/// at the same rate, so the engine's clips stay right.
 /// </summary>
-internal sealed unsafe class RemoteIODevice : IAudioDevice
+internal sealed unsafe class RemoteIODevice : IAudioDevice, IRemoteIOUnit
 {
 	/// <summary>
 	/// The buffer asked for where the options name none: 256 frames, 5.3 ms at 48 kHz, about what the AAudio output's two
 	/// bursts come to. iOS would run a smaller one on most hardware; this leaves the mixer room on an older device.
 	/// </summary>
 	private const int DefaultBufferFrames = 256;
+	// The rate asked for, and taken, where neither the options nor the session give one; the unit converts to the output's
+	private const int FallbackSampleRate = 48_000;
 	// The most frames the unit may ask for at once: iOS asks for more with the screen locked, up to 4096
 	private const uint MaximumFramesPerSlice = 4096;
 	private const uint OutputIsSilence = 16; // kAudioUnitRenderAction_OutputIsSilence
-	private const string LogTag = "[Sirrow]";
 
-	private readonly object _gate = new(); // the game thread's and the interruption's; never taken on the audio thread
+	private readonly AudioOptions _options;
+	private readonly IOSAudioCategory _category;
+	private readonly RemoteIOLifecycle _lifecycle;
+	private readonly Action<SessionEvent> _sessionEvent;
 	private GCHandle _self;
 	private nint _unit;
 	private IAudioRenderer? _renderer;
-	private bool _running; // asked to play, by Start and Resume, until Pause
-	private bool _started; // the unit is playing: false while an interruption holds it
-	private bool _disposed;
+	private bool _joined; // holds the session (AudioSession.Join), so gives it back as it closes
 
-	private RemoteIODevice()
+	private RemoteIODevice(AudioOptions options, IOSAudioCategory category)
 	{
+		_options = options;
+		_category = category;
+		_lifecycle = new RemoteIOLifecycle(this);
+		_sessionEvent = _lifecycle.Handle;
 	}
 
 	public string Backend => "RemoteIO";
 
+	/// <summary>The output the session plays to, its rate and its buffer: read again as the route changes and as the unit starts.</summary>
 	public string Name { get; private set; } = "";
 
 	public int SampleRate { get; private set; }
@@ -50,34 +58,54 @@ internal sealed unsafe class RemoteIODevice : IAudioDevice
 			reason = "RemoteIO is the output of iOS and iPadOS, and this is neither";
 			return null;
 		}
-		var device = new RemoteIODevice();
+		if (!AppleLibraries.TryLoad(out reason))
+			return null;
+		var device = new RemoteIODevice(options, category);
 		try
 		{
-			reason = device.Open(options, category);
+			reason = device.Open();
 			if (reason.Length == 0)
 				return device;
 		}
-		catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or InvalidOperationException)
+		catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or TypeInitializationException)
 		{
-			reason = $"AudioToolbox or AVFAudio would not load: {ex.Message}";
+			// An export missing: the interop types read theirs as they first run, so it arrives wrapped
+			reason = $"AudioToolbox or AVFAudio would not load: {(ex.InnerException ?? ex).Message}";
 		}
 		device.Dispose();
 		return null;
 	}
 
-	// Sets the session up and opens the unit; "" on success, else why not
-	private string Open(AudioOptions options, IOSAudioCategory category)
+	// Sets the session up and makes the unit; "" on success, else why not. A session iOS won't make active yet is no
+	// failure: the lifecycle starts the unit once it can
+	private string Open()
 	{
-		var askedRate = options.SampleRate > 0 ? options.SampleRate : 48_000;
-		var askedFrames = options.BufferFrames > 0 ? options.BufferFrames : DefaultBufferFrames;
-		var failure = AudioSession.Activate(category, options.SampleRate, askedFrames / (double)askedRate);
+		var askedRate = _options.SampleRate > 0 ? _options.SampleRate : FallbackSampleRate;
+		var askedFrames = _options.BufferFrames > 0 ? _options.BufferFrames : DefaultBufferFrames;
+		var failure = AudioSession.Configure(_category, _options.SampleRate, askedFrames / (double)askedRate);
 		if (failure.Length != 0)
 			return failure;
-		SampleRate = options.SampleRate > 0 ? options.SampleRate : (int)Math.Round(AudioSession.SampleRate);
-		if (SampleRate <= 0)
-			return "the audio session reports no sample rate";
-		BufferFrames = (int)Math.Round(AudioSession.IOBufferDuration * SampleRate);
+		AudioSession.Join(_sessionEvent);
+		_joined = true;
 
+		// Active, the session reports the rate iOS chose for it; refused, the output's rate as it is now. The unit takes
+		// either and converts as the output changes, so the engine's rate never does
+		AudioSession.Activate();
+		var sessionRate = (int)Math.Round(AudioSession.SampleRate);
+		SampleRate = _options.SampleRate > 0 ? _options.SampleRate : sessionRate > 0 ? sessionRate : FallbackSampleRate;
+
+		_self = GCHandle.Alloc(this);
+		failure = MakeUnit();
+		if (failure.Length != 0)
+			return failure;
+		Describe();
+		return "";
+	}
+
+	// Makes and initializes a RemoteIO unit at SampleRate, calling OnRender; "" on success, else why not, with what was
+	// made left in _unit for DisposeUnit
+	private string MakeUnit()
+	{
 		var description = new AudioToolbox.ComponentDescription
 		{
 			Type = AudioToolbox.TypeOutput,
@@ -112,7 +140,6 @@ internal sealed unsafe class RemoteIODevice : IAudioDevice
 		if (status != AudioToolbox.NoErr)
 			return $"the RemoteIO audio unit would not take {MaximumFramesPerSlice} frames at once: {AudioToolbox.Text(status)}";
 
-		_self = GCHandle.Alloc(this);
 		var callback = new AudioToolbox.RenderCallback { Proc = &OnRender, RefCon = GCHandle.ToIntPtr(_self) };
 		status = AudioToolbox.AudioUnitSetProperty(unit, AudioToolbox.PropertySetRenderCallback, AudioToolbox.ScopeInput, 0, &callback, (uint)sizeof(AudioToolbox.RenderCallback));
 		if (status != AudioToolbox.NoErr)
@@ -120,110 +147,81 @@ internal sealed unsafe class RemoteIODevice : IAudioDevice
 		status = AudioToolbox.AudioUnitInitialize(unit);
 		if (status != AudioToolbox.NoErr)
 			return $"the RemoteIO audio unit would not initialize: {AudioToolbox.Text(status)}";
-
-		Name = $"{AudioSession.OutputName}, {SampleRate} Hz, {BufferFrames}-frame buffer";
-		AudioSession.Observe(Interrupted);
 		return "";
+	}
+
+	private void DisposeUnit()
+	{
+		if (_unit == 0)
+			return;
+		AudioToolbox.AudioUnitUninitialize(_unit);
+		AudioToolbox.AudioComponentInstanceDispose(_unit); // after which the unit makes no callback
+		_unit = 0;
+	}
+
+	// The session's rate and buffer as it runs them now, and the output it plays to
+	private void Describe()
+	{
+		BufferFrames = (int)Math.Round(AudioSession.IOBufferDuration * SampleRate);
+		Name = $"{AudioSession.OutputName}, {SampleRate} Hz, {BufferFrames}-frame buffer";
 	}
 
 	public void Start(IAudioRenderer renderer)
 	{
 		ArgumentNullException.ThrowIfNull(renderer);
+		ObjectDisposedException.ThrowIf(_lifecycle.IsClosed, this);
 		if (_renderer is not null)
 			throw new InvalidOperationException("The device has already been started.");
 		Volatile.Write(ref _renderer, renderer);
-		Resume();
+		_lifecycle.Resume();
 	}
 
-	public void Pause()
-	{
-		lock (_gate)
-		{
-			_running = false;
-			StopLocked();
-		}
-	}
+	public void Pause() => _lifecycle.Pause();
 
+	/// <summary>
+	/// Plays again after <see cref="Pause"/>. Where iOS won't make the session active yet (a call holds it, the app is
+	/// still in the background), the output stays silent and starts at the next chance, rather than throw.
+	/// </summary>
 	public void Resume()
 	{
-		lock (_gate)
-		{
-			ObjectDisposedException.ThrowIf(_disposed, this);
-			_running = true;
-			var failure = StartLocked();
-			if (failure.Length != 0)
-				throw new InvalidOperationException(failure);
-		}
+		ObjectDisposedException.ThrowIf(_lifecycle.IsClosed, this);
+		_lifecycle.Resume();
 	}
 
 	public void Dispose()
 	{
-		lock (_gate)
-		{
-			if (_disposed)
-				return;
-			_disposed = true;
-			_running = false;
-			AudioSession.Observe(null);
-			if (_unit != 0)
-			{
-				StopLocked();
-				AudioToolbox.AudioUnitUninitialize(_unit);
-				AudioToolbox.AudioComponentInstanceDispose(_unit); // after which the unit makes no callback
-				_unit = 0;
-				AudioSession.Deactivate();
-			}
-			if (_self.IsAllocated)
-				_self.Free();
-		}
-	}
-
-	// Starts the unit, making the session active first (an interruption may have taken it); "" on success, else why not.
-	// Under _gate
-	private string StartLocked()
-	{
-		if (_started)
-			return "";
-		var failure = AudioSession.Reactivate();
-		if (failure.Length != 0)
-			return failure;
-		var status = AudioToolbox.AudioOutputUnitStart(_unit);
-		if (status != AudioToolbox.NoErr)
-			return $"the RemoteIO audio unit would not start: {AudioToolbox.Text(status)}";
-		_started = true;
-		return "";
-	}
-
-	private void StopLocked()
-	{
-		if (!_started)
+		// Stopped for good first: after Close no event reaches the unit, so it can go
+		if (!_lifecycle.Close())
 			return;
-		AudioToolbox.AudioOutputUnitStop(_unit);
-		_started = false;
+		DisposeUnit();
+		if (_joined)
+		{
+			_joined = false;
+			AudioSession.Leave(_sessionEvent); // the last output to close gives the session back
+		}
+		if (_self.IsAllocated)
+			_self.Free();
 	}
 
-	// The session's interruption, on the thread iOS posts it from: as it begins iOS has stopped the unit; as it ends the
-	// unit plays again if the app still wants it to
-	private void Interrupted(bool began)
+	string IRemoteIOUnit.Activate() => AudioSession.Activate();
+
+	string IRemoteIOUnit.Start()
 	{
-		lock (_gate)
-		{
-			if (_disposed)
-				return;
-			if (began)
-			{
-				_started = false;
-				Console.Error.WriteLine($"{LogTag} the audio session was interrupted, so the app is silent until it ends");
-				return;
-			}
-			if (!_running)
-				return;
-			var failure = StartLocked();
-			Console.Error.WriteLine(failure.Length == 0
-				? $"{LogTag} the audio session's interruption ended; playing again on {AudioSession.OutputName}"
-				: $"{LogTag} the audio session's interruption ended, but the output would not start again, so the app is silent: {failure}");
-		}
+		var status = AudioToolbox.AudioOutputUnitStart(_unit);
+		return status == AudioToolbox.NoErr ? "" : $"the RemoteIO audio unit would not start: {AudioToolbox.Text(status)}";
 	}
+
+	void IRemoteIOUnit.Stop() => AudioToolbox.AudioOutputUnitStop(_unit);
+
+	string IRemoteIOUnit.Rebuild()
+	{
+		DisposeUnit();
+		return MakeUnit();
+	}
+
+	void IRemoteIOUnit.Describe() => Describe();
+
+	void IRemoteIOUnit.Log(string message) => AudioSession.Log(message);
 
 	// The unit's real-time thread: fill the output's buffer, `frames` frames of interleaved stereo
 	[UnmanagedCallersOnly]

@@ -12,7 +12,7 @@ namespace BinaryVibrance.Sirrow.iOS;
 /// </summary>
 internal static unsafe class AudioToolbox
 {
-	private const string Framework = "/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox";
+	internal const string Framework = "/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox";
 
 	private static readonly nint Library = NativeLibrary.Load(Framework);
 

@@ -20,4 +20,9 @@
 	<ItemGroup>
 		<ProjectReference Include="..\BinaryVibrance.Sirrow\BinaryVibrance.Sirrow.csproj" />
 	</ItemGroup>
+	<!-- The tests reach what runs without iOS: when the unit plays (RemoteIOLifecycle), how a notice reads, the outputs
+	     sharing the session, the struct layouts, and the output declining to open elsewhere -->
+	<ItemGroup>
+		<InternalsVisibleTo Include="BinaryVibrance.Sirrow.Tests" />
+	</ItemGroup>
 </Project>
