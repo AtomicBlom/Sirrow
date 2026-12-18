@@ -5,9 +5,10 @@ namespace BinaryVibrance.Sirrow;
 /// they were registered. Each platform's device comes in a package of its own, which its entry point registers once
 /// before anything opens audio:
 /// <code>
-/// SdlAudio.Register();        // the desktop (BinaryVibrance.Sirrow.Sdl)
-/// AAudioOutput.Register();    // Android (BinaryVibrance.Sirrow.Android)
-/// WebAudio.Register();        // the browser (BinaryVibrance.Sirrow.Web)
+/// SdlAudio.Register();            // the desktop (BinaryVibrance.Sirrow.Sdl)
+/// AndroidAudio.Register();        // Android (BinaryVibrance.Sirrow.Android)
+/// IOSAudio.Register();            // iPhone and iPad (BinaryVibrance.Sirrow.iOS)
+/// await WebAudio.RegisterAsync(); // the browser (BinaryVibrance.Sirrow.Web)
 ///
 /// var options = new AudioOptions();
 /// var audio = new AudioEngine(AudioOutput.Open(options), options);

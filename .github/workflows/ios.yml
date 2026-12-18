@@ -1,0 +1,89 @@
+name: iOS
+
+# The iOS output on an iPad: builds samples/HelloTone.iOS on a GitHub-hosted Mac, where Apple's toolchain is, starts it in
+# an iPad simulator, and keeps a picture of its screen and its log. The tone writes once a second how many times the
+# RemoteIO unit has called for samples, and puts the output through an interruption as iOS would post one. The run fails
+# unless the output it opened is RemoteIO, those calls have begun, and they stopped while the interruption lasted and
+# began again after.
+# It also makes an unsigned .ipa for a real iPhone or iPad, which whoever installs it signs with their own Apple account
+# (Sideloadly, AltStore).
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The ios workload is made for one version of Xcode, so these move together, as in Kaldra's own iOS workflow.
+  DOTNET_VERSION: '11.0.100'
+  WORKLOAD_VERSION: '11.0.100.1'
+  XCODE: /Applications/Xcode_27.2.app
+  APP_ID: com.atomicblom.sirrow.hellotone
+
+jobs:
+  tone:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Choose Xcode
+        run: sudo xcode-select -s "$XCODE" && xcodebuild -version
+
+      - name: Install the ios workload
+        run: dotnet workload install ios --version "$WORKLOAD_VERSION"
+
+      - name: Build for the simulator
+        run: dotnet build samples/HelloTone.iOS -c Release -r iossimulator-arm64
+
+      - name: Play the tone in an iPad simulator
+        run: |
+          mkdir -p artifacts
+          app=$(find samples/HelloTone.iOS/bin/Release/net11.0-ios/iossimulator-arm64 -name '*.app' -maxdepth 1)
+          test -n "$app"
+          ipad=$(xcrun simctl create sirrow-ipad 'iPad (A16)')
+          xcrun simctl boot "$ipad"
+          xcrun simctl bootstatus "$ipad" -b
+          xcrun simctl install "$ipad" "$app"
+          xcrun simctl launch --console "$ipad" "$APP_ID" > artifacts/simulator.log 2>&1 &
+          # Long enough for the output to open, the tone to play, and the interruption (two to four seconds in) to be judged
+          for _ in $(seq 40); do
+            grep -q '\[tone\] interruption' artifacts/simulator.log && break
+            sleep 1
+          done
+          sleep 3
+          xcrun simctl io "$ipad" screenshot artifacts/simulator.png || true
+          xcrun simctl terminate "$ipad" "$APP_ID" || true
+          cat artifacts/simulator.log
+          grep -q '\[tone\] playing .* through RemoteIO' artifacts/simulator.log
+          grep -q '\[Sirrow\] the audio session was interrupted' artifacts/simulator.log
+          grep -q '\[Sirrow\] the audio session.s interruption ended, so the app plays again' artifacts/simulator.log
+          grep -q '\[tone\] interruption: silent while it lasted' artifacts/simulator.log
+          calls=$(sed -nE 's/.*the output callback has run ([0-9]+) times.*/\1/p' artifacts/simulator.log | tail -1)
+          echo "The RemoteIO unit called for samples ${calls:-0} times."
+          test "${calls:-0}" -gt 100
+
+      - name: Build the .ipa for a device
+        run: |
+          dotnet publish samples/HelloTone.iOS -c Release -r ios-arm64 -p:EnableCodeSigning=false
+          find samples/HelloTone.iOS/bin -name '*.ipa' -exec cp {} artifacts/HelloTone-unsigned.ipa \;
+          ls -l artifacts/HelloTone-unsigned.ipa
+
+      - name: Keep the picture, the log and the .ipa
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hello-tone-ios
+          path: artifacts/
+          if-no-files-found: warn

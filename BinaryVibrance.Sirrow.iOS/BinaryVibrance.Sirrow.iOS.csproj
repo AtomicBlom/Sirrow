@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<!-- The iPhone's and iPad's audio output: Sirrow's device seam filled by a RemoteIO audio unit, with the app's audio
+	     session set up for it (IOSAudio.Register). It calls AudioToolbox through its exports and AVAudioSession through the
+	     Objective-C runtime, as Kaldra's Metal backend calls Metal, not through the platform's own bindings: so it is a
+	     plain net11.0 library, built anywhere with no ios workload and kept in BinaryVibrance.Sirrow.slnx, and it loads
+	     nothing of Apple's until an iOS app opens its output. -->
+	<PropertyGroup>
+		<TargetFramework>net11.0</TargetFramework>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+		<IsAotCompatible>true</IsAotCompatible>
+	</PropertyGroup>
+	<PropertyGroup Label="NuGet">
+		<PackageId>BinaryVibrance.Sirrow.iOS</PackageId>
+		<Description>The iOS and iPadOS audio output for Sirrow, through a RemoteIO audio unit: the session's own rate, a small buffer, and playing on after an interruption ends.</Description>
+		<PackageTags>audio;ios;ipados;audiounit;remoteio;gamedev;dotnet</PackageTags>
+		<GenerateDocumentationFile>true</GenerateDocumentationFile>
+	</PropertyGroup>
+	<ItemGroup>
+		<ProjectReference Include="..\BinaryVibrance.Sirrow\BinaryVibrance.Sirrow.csproj" />
+	</ItemGroup>
+	<!-- The tests reach what runs without iOS: when the unit plays (RemoteIOLifecycle), how a notice reads, the outputs
+	     sharing the session, the struct layouts, and the output declining to open elsewhere -->
+	<ItemGroup>
+		<InternalsVisibleTo Include="BinaryVibrance.Sirrow.Tests" />
+	</ItemGroup>
+</Project>

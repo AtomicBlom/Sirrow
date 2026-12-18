@@ -13,6 +13,7 @@ It needs no engine and no window. A synthesizer chip with patches, drum kits and
 | `BinaryVibrance.Sirrow` | The mixer: buses, voices, clips, streams, sources, effects, 3D; DSP building blocks; offline rendering, WAV files and measures. The BCL only. |
 | `BinaryVibrance.Sirrow.Sdl` | The desktop's output, through SDL 3 (SDL3.dll from `BinaryVibrance.Kaldra.SDL3`). |
 | `BinaryVibrance.Sirrow.Android` | Android's output, through AAudio. |
+| `BinaryVibrance.Sirrow.iOS` | The iPhone's and iPad's output, through a RemoteIO audio unit. |
 | `BinaryVibrance.Sirrow.Web` | The browser's output, an AudioWorklet. |
 
 ## Playing sound
@@ -21,6 +22,7 @@ It needs no engine and no window. A synthesizer chip with patches, drum kits and
 // Each platform's entry point registers its output, once
 SdlAudio.Register();            // desktop
 AndroidAudio.Register();        // Android
+IOSAudio.Register();            // iPhone and iPad
 await WebAudio.RegisterAsync(); // browser
 
 // Then, the same everywhere
@@ -44,6 +46,9 @@ dotnet run --project BinaryVibrance.Sirrow.Tests
 
 `BinaryVibrance.Sirrow.Android` is in no solution, so a desktop build never needs the android workload:
 `dotnet build BinaryVibrance.Sirrow.Android` builds it where the workload is installed.
+
+`BinaryVibrance.Sirrow.iOS` needs no workload and is in the solution. Its sample, `samples/HelloTone.iOS`, needs a Mac
+with Xcode and the `ios` workload, which the `iOS` workflow has.
 
 ## Licence
 
