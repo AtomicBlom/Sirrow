@@ -10,6 +10,11 @@ public static class IOSAudio
 	/// a reset of the media services. Anywhere but iOS, or where the unit won't open, <see cref="AudioOutput.Open"/> goes on
 	/// to the next registered output, or plays silent.
 	/// </summary>
-	public static void Register(IOSAudioCategory category = IOSAudioCategory.Playback) =>
+	/// <param name="category">
+	/// What the app's sound is to iOS: <see cref="IOSAudioCategory.Ambient"/>, the default, for a game, whose sound
+	/// goes with what it shows, as the Android and desktop outputs mark every app's; or
+	/// <see cref="IOSAudioCategory.Playback"/> for an app whose sound is what it is for.
+	/// </param>
+	public static void Register(IOSAudioCategory category = IOSAudioCategory.Ambient) =>
 		AudioOutput.Register("RemoteIO", options => (RemoteIODevice.TryOpen(options, category, out var reason), reason));
 }

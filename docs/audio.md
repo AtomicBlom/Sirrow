@@ -554,10 +554,12 @@ high-priority callback thread.
 session plays to, taking 32-bit float interleaved stereo at the session's own rate (or the rate the options ask for,
 which the unit converts from). The mixer renders straight into the unit's buffer on its real-time thread.
 
-- **The session's category** is the one `IOSAudio.Register` is given: `Playback` (the default; it plays with the
-  Ring/Silent switch at silent and stops other apps' audio) or `Ambient` (the switch silences it, and other apps play on
-  beneath it). Under `Playback`, an app plays on in the background or with the screen locked only with `audio` in its
-  `Info.plist`'s `UIBackgroundModes`; without it, iOS suspends the app as it leaves the screen. The session is made
+- **The session's category** is the one `IOSAudio.Register` is given: `Ambient` (the default, for a game: the
+  Ring/Silent switch silences it, and other apps play on beneath it, as they do beside Android's and the desktop's
+  outputs) or `Playback` (for an app whose sound is what it is for: it plays with the switch at silent and stops other
+  apps' audio). An `Ambient` app falls silent as the screen locks or the app leaves it. A `Playback` one plays on in
+  the background or with the screen locked only with `audio` in its `Info.plist`'s `UIBackgroundModes`; without it,
+  iOS suspends the app as it leaves the screen. The session is made
   active as the output opens. Several outputs share it, and the last to close gives it back, telling the apps it
   interrupted that they may play again.
 - **The buffer** asked for is the options' `BufferFrames`, or 256 frames, as a preference: iOS chooses, and
