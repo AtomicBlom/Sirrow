@@ -26,7 +26,7 @@ internal sealed class ToneViewController : UIViewController
 	private const int InterruptionBegins = 40;
 	private const int InterruptionEnds = 60;
 	private const int InterruptionJudged = 80;
-	// Callbacks allowed while it lasts: one may be under way as it begins. A unit left running makes about ninety
+	// Callbacks allowed while it lasts: one may be under way as it begins. A unit left running calls once a buffer
 	private const long CallbacksWhileInterrupted = 2;
 
 	// The notice's keys as AVAudioSession's framework exports them (the bindings keep their own copies internal)

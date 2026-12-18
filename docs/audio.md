@@ -12,7 +12,7 @@ behind one seam, `IAudioDevice`:
 |---|---|---|---|---|
 | Desktop | [`BinaryVibrance.Sirrow.Sdl`](../BinaryVibrance.Sirrow.Sdl) | SDL 3, the system's default output | SDL's audio thread | one device buffer: 480 frames (10 ms) on Windows, the floor of shared-mode WASAPI |
 | Android | [`BinaryVibrance.Sirrow.Android`](../BinaryVibrance.Sirrow.Android) | AAudio, low-latency, exclusive where the device allows | AAudio's callback thread | two bursts: 192 frames (4 ms) on a Galaxy S23 Ultra's exclusive MMAP path |
-| iPhone, iPad | [`BinaryVibrance.Sirrow.iOS`](../BinaryVibrance.Sirrow.iOS) | a RemoteIO audio unit, in the session category the app registers | the unit's real-time thread | the session's buffer: 256 frames (5.3 ms at 48 kHz) asked for, not yet measured on a device (the iPad simulator calls for 512) |
+| iPhone, iPad | [`BinaryVibrance.Sirrow.iOS`](../BinaryVibrance.Sirrow.iOS) | a RemoteIO audio unit, in the session category the app registers | the unit's real-time thread | the session's buffer, as iOS chooses it: 256 frames (5.3 ms at 48 kHz) asked for |
 | Browser | [`BinaryVibrance.Sirrow.Web`](../BinaryVibrance.Sirrow.Web) | an AudioWorklet | a thread of the output's own, 40 ms ahead of the speaker (the frame thread, 100 ms ahead, where the runtime isn't threaded) | the lead, by design (see [The browser](#the-browser)) |
 
 `samples/HelloAudio` is a whole app built on all of it: an eight-voice synthesizer played from the keyboard, an
