@@ -2,7 +2,9 @@ name: iOS
 
 # The iOS output on an iPad: builds samples/HelloTone.iOS on a GitHub-hosted Mac, where Apple's toolchain is, starts it in
 # an iPad simulator, and keeps a picture of its screen and its log. The tone writes once a second how many times the
-# RemoteIO unit has called for samples; the run fails unless the output it opened is RemoteIO and those calls have begun.
+# RemoteIO unit has called for samples, and puts the output through an interruption as iOS would post one. The run fails
+# unless the output it opened is RemoteIO, those calls have begun, and they stopped while the interruption lasted and
+# began again after.
 # It also makes an unsigned .ipa for a real iPhone or iPad, which whoever installs it signs with their own Apple account
 # (Sideloadly, AltStore).
 on:
@@ -55,16 +57,19 @@ jobs:
           xcrun simctl bootstatus "$ipad" -b
           xcrun simctl install "$ipad" "$app"
           xcrun simctl launch --console "$ipad" "$APP_ID" > artifacts/simulator.log 2>&1 &
-          # Long enough for the output to open and the tone to have played a few seconds
-          for _ in $(seq 30); do
-            grep -q 'the output callback has run [1-9]' artifacts/simulator.log && break
+          # Long enough for the output to open, the tone to play, and the interruption (two to four seconds in) to be judged
+          for _ in $(seq 40); do
+            grep -q '\[tone\] interruption' artifacts/simulator.log && break
             sleep 1
           done
-          sleep 5
+          sleep 3
           xcrun simctl io "$ipad" screenshot artifacts/simulator.png || true
           xcrun simctl terminate "$ipad" "$APP_ID" || true
           cat artifacts/simulator.log
           grep -q '\[tone\] playing .* through RemoteIO' artifacts/simulator.log
+          grep -q '\[Sirrow\] the audio session was interrupted' artifacts/simulator.log
+          grep -q '\[Sirrow\] the audio session.s interruption ended, so the app plays again' artifacts/simulator.log
+          grep -q '\[tone\] interruption: silent while it lasted' artifacts/simulator.log
           calls=$(sed -nE 's/.*the output callback has run ([0-9]+) times.*/\1/p' artifacts/simulator.log | tail -1)
           echo "The RemoteIO unit called for samples ${calls:-0} times."
           test "${calls:-0}" -gt 100
