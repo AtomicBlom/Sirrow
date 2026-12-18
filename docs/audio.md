@@ -578,7 +578,7 @@ which the unit converts from). The mixer renders straight into the unit's buffer
 - **When the media services reset**, every audio unit dies. The session's category is set again, and the unit is made
   again at the same rate, playing on if it was.
 - **A change of route** is RemoteIO's to follow. It converts as the output's rate changes, so the engine's never does.
-- Each of these is logged to the standard error as `[Sirrow] …`.
+- Each of these is logged to the standard error as `[Sirrow] …`, and so is the category iOS gave the session.
 - **No bindings.** AudioToolbox is called through its exports and `AVAudioSession` through the Objective-C runtime
   (`objc_msgSend` cast to each method's signature), and the session's notifications arrive in Objective-C blocks made by
   hand. So the package is a plain `net11.0` library that builds anywhere, and it loads nothing of Apple's until an iOS

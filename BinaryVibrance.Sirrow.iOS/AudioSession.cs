@@ -32,6 +32,7 @@ internal static unsafe class AudioSession
 	private static readonly nint DidBecomeActiveNotification = UIKitConstant("UIApplicationDidBecomeActiveNotification");
 
 	private static readonly nint SelSetCategory = ObjC.Selector("setCategory:error:");
+	private static readonly nint SelCategory = ObjC.Selector("category");
 	private static readonly nint SelSetPreferredSampleRate = ObjC.Selector("setPreferredSampleRate:error:");
 	private static readonly nint SelSetPreferredIOBufferDuration = ObjC.Selector("setPreferredIOBufferDuration:error:");
 	private static readonly nint SelSetActive = ObjC.Selector("setActive:error:");
@@ -137,6 +138,8 @@ internal static unsafe class AudioSession
 		var failure = ObjC.SendWithError(Session, SelSetCategory, value);
 		if (failure.Length != 0)
 			return $"the audio session would not take the {name} category: {failure}";
+		// Read back from iOS, so the log shows what the session took rather than what was asked
+		Log($"the audio session's category is {ObjC.ToManaged(ObjC.Send(Session, SelCategory)) ?? name}");
 		// Preferences only: a rate or buffer iOS declines leaves the one it has
 		if (sampleRate > 0)
 			ObjC.SendWithError(Session, SelSetPreferredSampleRate, (double)sampleRate);
