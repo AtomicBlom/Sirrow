@@ -3,8 +3,8 @@ name: iOS
 # The iOS output on an iPad: builds samples/HelloTone.iOS on a GitHub-hosted Mac, where Apple's toolchain is, starts it in
 # an iPad simulator, and keeps a picture of its screen and its log. The tone writes once a second how many times the
 # RemoteIO unit has called for samples, and puts the output through an interruption as iOS would post one. The run fails
-# unless the output it opened is RemoteIO, those calls have begun, and they stopped while the interruption lasted and
-# began again after.
+# unless the output it opened is RemoteIO, its session took the default category (Ambient), those calls have begun, and
+# they stopped while the interruption lasted and began again after.
 # It also makes an unsigned .ipa for a real iPhone or iPad, which whoever installs it signs with their own Apple account
 # (Sideloadly, AltStore).
 #
@@ -70,6 +70,7 @@ jobs:
           xcrun simctl terminate "$ipad" "$APP_ID" || true
           cat artifacts/simulator.log
           grep -q '\[tone\] playing .* through RemoteIO' artifacts/simulator.log
+          grep -q '\[Sirrow\] the audio session.s category is .*Ambient' artifacts/simulator.log
           grep -q '\[Sirrow\] the audio session was interrupted' artifacts/simulator.log
           grep -q '\[Sirrow\] the audio session.s interruption ended, so the app plays again' artifacts/simulator.log
           grep -q '\[tone\] interruption: silent while it lasted' artifacts/simulator.log
