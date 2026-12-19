@@ -586,8 +586,8 @@ which the unit converts from). The mixer renders straight into the unit's buffer
   callback is an `[UnmanagedCallersOnly]` function the unit calls directly.
 
 `samples/HelloTone.iOS` plays a tone through it and puts it through an interruption as iOS would post one: silent while
-it lasts, playing again after. The `iOS` workflow, run on a release-candidate tag (`rc/…`) or by hand, runs that in an iPad simulator on a GitHub-hosted Mac and keeps an
-unsigned `.ipa` for a device.
+it lasts, playing again after. The `iOS` workflow, run on a release-candidate tag (`rc/…`) or by hand, runs that in an
+iPad simulator on a GitHub-hosted Mac and keeps an unsigned `.ipa` for a device.
 
 ### The browser
 
