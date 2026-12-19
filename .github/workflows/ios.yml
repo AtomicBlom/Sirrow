@@ -7,10 +7,13 @@ name: iOS
 # began again after.
 # It also makes an unsigned .ipa for a real iPhone or iPad, which whoever installs it signs with their own Apple account
 # (Sideloadly, AltStore).
+#
+# A release check, not a per-change one: it runs when a release-candidate tag (rc/1.0.0, say) is pushed, before
+# anything is deployed, or when it is run by hand. Pull requests and pushes to master don't run it, because a Mac is slow
+# to get and most changes don't reach the iOS output.
 on:
   push:
-    branches: [master]
-  pull_request:
+    tags: ['rc/**']
   workflow_dispatch:
 
 permissions:
