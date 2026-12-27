@@ -20,9 +20,17 @@ public readonly record struct EnvelopeShape(float Attack, float Decay, float Sus
 	/// </summary>
 	public bool Steady { get; init; }
 
-	/// <summary>An attack, decay, sustain and release, as given, falling while held and decaying steadily if asked to.</summary>
-	public static EnvelopeShape Adsr(float attack, float decay, float sustain, float release, float fall = 0f, bool steady = false) =>
-		new(attack, decay, sustain, release) { Fall = fall, Steady = steady };
+	/// <summary>
+	/// Seconds of silence between the note's start and the attack: 0 (the default) starts at once. A note let go while it
+	/// waits still sounds if it is struck, with no <see cref="Sustain"/> to hold; one that would have been held doesn't.
+	/// </summary>
+	public float Delay { get; init; }
+
+	/// <summary>
+	/// An attack, decay, sustain and release, as given, falling while held, decaying steadily and starting late if asked to.
+	/// </summary>
+	public static EnvelopeShape Adsr(float attack, float decay, float sustain, float release, float fall = 0f, bool steady = false, float delay = 0f) =>
+		new(attack, decay, sustain, release) { Fall = fall, Steady = steady, Delay = delay };
 
 	/// <summary>
 	/// A struck sound: at once to full, then dying away over <paramref name="seconds"/> whether held or not. (Named for
