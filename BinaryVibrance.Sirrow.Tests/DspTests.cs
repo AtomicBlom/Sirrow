@@ -480,6 +480,66 @@ public class DspTests
 	}
 
 	[Test]
+	public void A_delay_holds_the_attack_back_and_changes_nothing_after()
+	{
+		var at = Rate / 20;
+		var late = new Envelope();
+		late.Prepare(EnvelopeShape.Adsr(0.01f, 0.1f, 0.5f, 0.2f, delay: 0.05f), Rate);
+		late.Gate(true);
+		for (var i = 0; i < at; i++)
+		{
+			late.IsWaiting.ShouldBeTrue();
+			late.IsIdle.ShouldBeFalse();
+			late.Next().ShouldBe(0f);
+		}
+		late.IsWaiting.ShouldBeFalse();
+		var prompt = new Envelope();
+		prompt.Prepare(EnvelopeShape.Adsr(0.01f, 0.1f, 0.5f, 0.2f), Rate);
+		prompt.Gate(true);
+		for (var i = 0; i < Rate / 2; i++)
+			late.Next().ShouldBe(prompt.Next());
+	}
+
+	[Test]
+	public void A_struck_sound_let_go_while_it_waits_still_plays_and_a_held_one_does_not()
+	{
+		foreach (var (sustain, plays) in new[] { (0f, true), (0.5f, false) })
+		{
+			var envelope = new Envelope();
+			envelope.Prepare(EnvelopeShape.Adsr(0.001f, 0.1f, sustain, 0.1f, delay: 0.05f), Rate);
+			envelope.Gate(true);
+			for (var i = 0; i < Rate / 100; i++)
+				envelope.Next();
+			envelope.Gate(false);
+			envelope.IsIdle.ShouldBe(!plays);
+			var peak = 0f;
+			for (var i = 0; i < Rate; i++)
+				peak = MathF.Max(peak, envelope.Next());
+			peak.ShouldBe(plays ? 1f : 0f);
+			envelope.IsIdle.ShouldBeTrue();
+		}
+	}
+
+	[Test]
+	public void Struck_again_with_a_delay_it_dies_away_while_it_waits()
+	{
+		var envelope = new Envelope();
+		envelope.Prepare(EnvelopeShape.Adsr(0.001f, 0.1f, 0.5f, 0.1f, delay: 0.05f), Rate);
+		envelope.Gate(true);
+		for (var i = 0; i < Rate / 2; i++)
+			envelope.Next();
+		var before = envelope.Level;
+		envelope.Gate(true);
+		(before - envelope.Next()).ShouldBeInRange(0f, 0.01f);   // no click
+		for (var i = 0; i < Rate / 25; i++)
+			envelope.Next();
+		envelope.Level.ShouldBeLessThan(before * 0.1f);
+		for (var i = 0; i < Rate / 50; i++)
+			envelope.Next();
+		envelope.Level.ShouldBeGreaterThan(before);
+	}
+
+	[Test]
 	public void A_fall_and_a_steady_decay_fill_a_block_as_sample_by_sample()
 	{
 		foreach (var shape in new[]
@@ -488,6 +548,8 @@ public class DspTests
 			EnvelopeShape.Adsr(0.01f, 0.3f, 0.4f, 0.1f, steady: true),
 			EnvelopeShape.Adsr(0.01f, 0.3f, 0f, 0.1f, steady: true),
 			EnvelopeShape.Adsr(0.01f, 0.3f, 0.4f, 0.1f, fall: 0.8f),
+			EnvelopeShape.Adsr(0.01f, 0.3f, 0.4f, 0.1f, delay: 0.0205f),
+			EnvelopeShape.Adsr(0.01f, 0.3f, 0f, 0.1f, steady: true, delay: 1.2f),
 		})
 		{
 			var one = new Envelope();

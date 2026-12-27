@@ -6,12 +6,13 @@ namespace BinaryVibrance.Sirrow.Dsp;
 /// A note's level over time, by an <see cref="EnvelopeShape"/>: a straight attack, then exponential decay and release,
 /// so each falls by 60 dB over its time. The decay eases toward the sustain, or with <see cref="EnvelopeShape.Steady"/>
 /// falls at a steady rate in decibels until it reaches it; a <see cref="EnvelopeShape.Fall"/> carries on down while the
-/// note is held. Gate it on and off; read it once a sample.
+/// note is held, and a <see cref="EnvelopeShape.Delay"/> holds the attack back. Gate it on and off; read it once a sample.
 /// </summary>
 public struct Envelope
 {
-	// Hold: a steady decay has reached its sustain, and stays there or falls on by the fall
-	private enum Stage : byte { Idle, Attack, Decay, Hold, Release }
+	// Wait: gated on, the attack still held back by the delay. Hold: a steady decay has reached its sustain, and stays there or
+	// falls on by the fall
+	private enum Stage : byte { Idle, Wait, Attack, Decay, Hold, Release }
 
 	// Where a release, or a decay with nothing to sustain, is taken as over: 80 dB down
 	private const float IdleLevel = 1e-4f;
@@ -20,6 +21,7 @@ public struct Envelope
 	private float _level;
 	private float _attackStep, _decayFactor, _releaseFactor, _sustain, _fallFactor;
 	private bool _steady;
+	private int _delayFrames, _waitFrames;
 
 	// What an easing decay heads for: the sustain, lowered by the fall as it goes
 	private float _target;
@@ -34,6 +36,7 @@ public struct Envelope
 		_sustain = Math.Clamp(shape.Sustain, 0f, 1f);
 		_steady = shape.Steady;
 		_target = _sustain;
+		_delayFrames = (int)MathF.Round(MathF.Max(shape.Delay, 0f) * rate);
 	}
 
 	/// <summary>The level now, 0 to 1.</summary>
@@ -42,8 +45,24 @@ public struct Envelope
 	/// <summary>Whether it has died away and gives silence until gated on again.</summary>
 	public readonly bool IsIdle => _stage == Stage.Idle;
 
-	/// <summary>On starts the attack from the level now, so a note struck again doesn't click; off starts the release from it.</summary>
-	public void Gate(bool on) => _stage = on ? Stage.Attack : _level > 0f ? Stage.Release : Stage.Idle;
+	/// <summary>Whether it is gated on with its attack still to come, held back by its delay: quiet, and not over.</summary>
+	public readonly bool IsWaiting => _stage == Stage.Wait;
+
+	/// <summary>
+	/// On starts the attack from the level now, so a note struck again doesn't click; off starts the release from it. With a
+	/// delay, on waits first, whatever was sounding dying away as it does; off then calls the attack off, but not a struck
+	/// sound's, which has no sustain to be held at and plays whether held or not.
+	/// </summary>
+	public void Gate(bool on)
+	{
+		if (on)
+		{
+			_waitFrames = _delayFrames;
+			_stage = _waitFrames > 0 ? Stage.Wait : Stage.Attack;
+		}
+		else if (_stage != Stage.Wait || _sustain > 0f)
+			_stage = _level > 0f ? Stage.Release : Stage.Idle;
+	}
 
 	/// <summary>The next sample's level.</summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -51,6 +70,9 @@ public struct Envelope
 	{
 		switch (_stage)
 		{
+			case Stage.Wait:
+				WaitStep();
+				break;
 			case Stage.Attack:
 				_level += _attackStep;
 				if (_level >= 1f)
@@ -102,6 +124,13 @@ public struct Envelope
 		{
 			switch (_stage)
 			{
+				case Stage.Wait:
+					while (i < n && _stage == Stage.Wait)
+					{
+						WaitStep();
+						levels[i++] = _level;
+					}
+					break;
 				case Stage.Attack:
 					while (i < n)
 					{
@@ -175,6 +204,16 @@ public struct Envelope
 					break;
 			}
 		}
+	}
+
+	// A sample of the wait: what was sounding dies away by the release, and the attack comes next once the delay is up
+	private void WaitStep()
+	{
+		_level *= _releaseFactor;
+		if (_level < IdleLevel)
+			_level = 0f;
+		if (--_waitFrames <= 0)
+			_stage = Stage.Attack;
 	}
 
 	// A steady decay's next level: at the sustain once it gets there, to hold (or fall on), or done at the idle level with no
