@@ -1,3 +1,6 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+
 namespace BinaryVibrance.Sirrow.Dsp;
 
 /// <summary>
@@ -33,10 +36,10 @@ public sealed class Oversampler
 		ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxBlockFrames);
 		Factor = factor;
 		MaxBlockFrames = maxBlockFrames;
-		_up1 = new Stage();
-		_up2 = new Stage();
-		_down1 = new Stage();
-		_down2 = new Stage();
+		_up1 = new Stage(maxBlockFrames);
+		_up2 = new Stage(maxBlockFrames * 2);
+		_down1 = new Stage(maxBlockFrames);
+		_down2 = new Stage(maxBlockFrames * 2);
 		_scratch = new float[maxBlockFrames * 2];
 	}
 
@@ -77,6 +80,8 @@ public sealed class Oversampler
 			_down1.Down(input, output);
 			return;
 		}
+		if (output.IsEmpty)
+			return; // no sample to carry
 		var middle = _scratch.AsSpan(0, output.Length * 2);
 		_down2.Down(input, middle);
 		// One sample more at twice the rate: the stages' delays alone come to 93 samples there, half a sample short of a
@@ -125,66 +130,78 @@ public sealed class Oversampler
 	}
 
 	/// <summary>
-	/// One 2× step. Up keeps the last 32 samples it was given; down keeps the last 32 even samples and 16 odd ones. Each
-	/// history is kept twice over, so a window of it is always contiguous, oldest first.
+	/// One 2× step, giving up to <paramref name="maxFrames"/> pairs of samples going up, or samples coming down. Up keeps the
+	/// last 32 samples it was given; down keeps the last 32 even samples and 16 odd ones.
 	/// </summary>
-	private sealed class Stage
+	private sealed class Stage(int maxFrames)
 	{
 		private const int OddDepth = 16;
-		private readonly float[] _even = new float[EvenTaps * 2];
-		private readonly float[] _odd = new float[OddDepth * 2];
-		private int _evenAt;
-		private int _oddAt;
 
-		private ReadOnlySpan<float> PushEven(float x)
-		{
-			_even[_evenAt] = x;
-			_even[_evenAt + EvenTaps] = x;
-			_evenAt = _evenAt + 1 == EvenTaps ? 0 : _evenAt + 1;
-			return _even.AsSpan(_evenAt, EvenTaps);
-		}
+		// The last samples before this block, then this block's: every output's window is contiguous, oldest first
+		private readonly float[] _even = new float[EvenTaps + maxFrames];
+		private readonly float[] _odd = new float[OddDepth + maxFrames];
+		private readonly float[] _sums = new float[maxFrames];
 
-		private void PushOdd(float x)
+		// Adds each output's window, through the taps from `from` to just before `to`, to its sum. Several outputs go side by
+		// side, but each sum still takes its terms in the taps' order, so it is the same to the bit however many there are
+		private void Sum(int count, int from, int to)
 		{
-			_odd[_oddAt] = x;
-			_odd[_oddAt + OddDepth] = x;
-			_oddAt = _oddAt + 1 == OddDepth ? 0 : _oddAt + 1;
-		}
-
-		// A window oldest first through the even taps, from its first to just before its last
-		private static float Sum(ReadOnlySpan<float> window, int from, int to, float sum)
-		{
-			var taps = Reversed.AsSpan(0, EvenTaps);
-			for (var m = from; m < to; m++)
-				sum += window[m] * taps[m];
-			return sum;
+			var wide = Vector<float>.Count;
+			var taps = Reversed;
+			ref var even = ref MemoryMarshal.GetArrayDataReference(_even);
+			ref var sums = ref MemoryMarshal.GetArrayDataReference(_sums);
+			var i = 0;
+			for (; i <= count - wide; i += wide)
+			{
+				var sum = Vector.LoadUnsafe(ref sums, (nuint)i);
+				for (var m = from; m < to; m++)
+					sum += Vector.LoadUnsafe(ref even, (nuint)(i + 1 + m)) * new Vector<float>(taps[m]);
+				sum.StoreUnsafe(ref sums, (nuint)i);
+			}
+			for (; i < count; i++)
+			{
+				var sum = _sums[i];
+				for (var m = from; m < to; m++)
+					sum += _even[i + 1 + m] * taps[m];
+				_sums[i] = sum;
+			}
 		}
 
 		// Between each pair of samples a zero: an even output meets the samples on the even taps, an odd one meets one
 		// sample, on the centre tap
 		public void Up(ReadOnlySpan<float> input, Span<float> output)
 		{
-			for (var i = 0; i < input.Length; i++)
+			var n = input.Length;
+			input.CopyTo(_even.AsSpan(EvenTaps));
+			Array.Clear(_sums, 0, n);
+			Sum(n, 0, EvenTaps);
+			for (var i = 0; i < n; i++)
 			{
-				var window = PushEven(input[i]);
-				output[2 * i] = 2f * Sum(window, 0, EvenTaps, 0f);
-				output[2 * i + 1] = 2f * (window[EvenTaps - 1 - Middle / 2] * Centre);
+				output[2 * i] = 2f * _sums[i];
+				output[2 * i + 1] = 2f * (_even[i + EvenTaps - Middle / 2] * Centre);
 			}
+			_even.AsSpan(n, EvenTaps).CopyTo(_even);
 		}
 
-		// Keeps the even samples: each output is filtered right after the first of its pair arrives, so a pair of stages, up
-		// and down, delays by a whole number of samples at the lower rate. It meets the even samples on the even taps and the
-		// odd sample 31 back on the centre tap, which falls between the even taps 32 and 30
+		// Keeps the even samples: each output is filtered as if right after the first of its pair arrives, so a pair of
+		// stages, up and down, delays by a whole number of samples at the lower rate. It meets the even samples on the even
+		// taps and the odd sample 31 back on the centre tap, which falls between the even taps 32 and 30
 		public void Down(ReadOnlySpan<float> input, Span<float> output)
 		{
-			for (var i = 0; i < output.Length; i++)
+			var n = output.Length;
+			for (var i = 0; i < n; i++)
 			{
-				var window = PushEven(input[2 * i]);
-				var sum = Sum(window, 0, EvenTaps / 2, 0f);
-				sum += _odd[_oddAt] * Centre;
-				output[i] = Sum(window, EvenTaps / 2, EvenTaps, sum);
-				PushOdd(input[2 * i + 1]);
+				_even[EvenTaps + i] = input[2 * i];
+				_odd[OddDepth + i] = input[2 * i + 1];
 			}
+			Array.Clear(_sums, 0, n);
+			Sum(n, 0, EvenTaps / 2);
+			for (var i = 0; i < n; i++)
+				_sums[i] += _odd[i] * Centre;
+			Sum(n, EvenTaps / 2, EvenTaps);
+			_sums.AsSpan(0, n).CopyTo(output);
+			_even.AsSpan(n, EvenTaps).CopyTo(_even);
+			_odd.AsSpan(n, OddDepth).CopyTo(_odd);
 		}
 	}
 }
