@@ -89,7 +89,7 @@ on the audio thread. Per-sample methods are inlined.
 | `EnvelopeShape`, `Envelope` | Attack, decay, sustain, release: a straight attack, exponential falls of 60 dB over their times. `Struck(seconds)`, `Gate`. Two more, as an FM chip's envelope has them: `Fall`, seconds for a held note to fall 60 dB on from its sustain (0 holds it), and `Steady`, a decay that falls at a steady rate in decibels until it reaches the sustain where by default it eases toward it (`Adsr(a, d, s, r, fall: 2f, steady: true)`). `Next()` a sample, or `Fill(span)` a block at a time |
 | `Lfo` | A slow sine to move something else |
 | `Resonator` | One ringing mode: an impulse rings at about unit amplitude and dies by 60 dB over its decay |
-| `Oversampler` | 2× or 4× up and back down by half-band filters, so a waveshaper between doesn't alias. Delays by a whole `LatencyFrames` (31 or 47), so a dry copy delayed as much lines up. Each step skips the filter's zero taps and the raised signal's zero samples, a quarter of the full filter's work. A class |
+| `Oversampler` | 2× or 4× up and back down by half-band filters, so a waveshaper between doesn't alias. Delays by a whole `LatencyFrames` (31 or 47), so a dry copy delayed as much lines up. Each step skips the filter's zero taps and the raised signal's zero samples, a quarter of the full filter's work, and works out several samples side by side, the same to the bit as one at a time. A class |
 | `Denormal` | Flushes a filter's memory to zero before it reaches the slow denormal range |
 
 Call each filter's `Flush()` once a block: a filter fed silence decays toward the denormal range, where a float is
@@ -266,8 +266,8 @@ cabinet's response. `new Distortion(curve, cabinet, oversampling)`: `DistortionC
 cubic into a hard clip), `Asymmetric` (tanh off centre, even harmonics) or `Fold` (folds back past ±1); `Cabinet` is
 `None`, `OneByTwelve` or `FourByTwelve`; oversampling is 1, 2 or 4. The dry sound is delayed by the oversampler's own
 `DryDelayFrames` so a mix lines up exactly. **Cost:** a stereo distortion at 4× with a cabinet is the dearest
-effect, about 1% of a core; like every effect it rests while silence goes in and comes out ([Effects and sends](audio.md#effects-and-sends)), so on a song's group it costs that only while its tracks play. Nearly all of that is the 4× oversampler's
-filters: at 1× (`oversampling: 1`, or `Fx.Distortion(…, oversampling: 1)`) it costs a fifth as much, and aliases.
+effect, about 0.6% of a core; like every effect it rests while silence goes in and comes out ([Effects and sends](audio.md#effects-and-sends)), so on a song's group it costs that only while its tracks play. Most of that is the 4× oversampler's
+filters: at 1× (`oversampling: 1`, or `Fx.Distortion(…, oversampling: 1)`) it costs a third as much, and aliases.
 
 | Control | Default | Meaning |
 |---|---|---|

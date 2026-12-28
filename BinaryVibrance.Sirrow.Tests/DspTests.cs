@@ -348,6 +348,41 @@ public class DspTests
 	}
 
 	[Test]
+	public void Oversampling_is_the_same_to_the_bit_however_long_the_blocks_are()
+	{
+		var noise = new Noise(1);
+		var input = new float[1000];
+		for (var i = 0; i < input.Length; i++)
+			input[i] = noise.Next();
+
+		foreach (var factor in new[] { 2, 4 })
+		{
+			var (raised, output) = InBlocksOf(1);
+			foreach (var block in new[] { 3, 17, 64, 256 })
+			{
+				var (blockRaised, blockOutput) = InBlocksOf(block);
+				blockRaised.ShouldBe(raised, $"factor {factor}, {block} at a time, up");
+				blockOutput.ShouldBe(output, $"factor {factor}, {block} at a time, down");
+			}
+
+			(float[] Raised, float[] Output) InBlocksOf(int block)
+			{
+				var oversampler = new Oversampler(factor, block);
+				var up = new float[input.Length * factor];
+				var down = new float[input.Length];
+				for (var start = 0; start < input.Length; start += block)
+				{
+					var frames = Math.Min(block, input.Length - start);
+					var there = up.AsSpan(start * factor, frames * factor);
+					oversampler.Up(input.AsSpan(start, frames), there);
+					oversampler.Down(there, down.AsSpan(start, frames));
+				}
+				return (up, down);
+			}
+		}
+	}
+
+	[Test]
 	public void An_oversampler_takes_only_2_or_4()
 	{
 		Should.Throw<ArgumentOutOfRangeException>(() => new Oversampler(3));
