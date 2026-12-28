@@ -80,6 +80,8 @@ public sealed class Oversampler
 			_down1.Down(input, output);
 			return;
 		}
+		if (output.IsEmpty)
+			return; // no sample to carry
 		var middle = _scratch.AsSpan(0, output.Length * 2);
 		_down2.Down(input, middle);
 		// One sample more at twice the rate: the stages' delays alone come to 93 samples there, half a sample short of a
@@ -135,7 +137,7 @@ public sealed class Oversampler
 	{
 		private const int OddDepth = 16;
 
-		// The last samples of the block before, then this block's: every output's window is contiguous, oldest first
+		// The last samples before this block, then this block's: every output's window is contiguous, oldest first
 		private readonly float[] _even = new float[EvenTaps + maxFrames];
 		private readonly float[] _odd = new float[OddDepth + maxFrames];
 		private readonly float[] _sums = new float[maxFrames];
