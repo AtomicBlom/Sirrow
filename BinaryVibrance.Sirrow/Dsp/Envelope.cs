@@ -133,6 +133,24 @@ public struct Envelope
 						var target = _target;
 						var fall = _fallFactor;
 						var factor = _decayFactor;
+						// Falling to nothing, which is what anything struck does: the easing is then only the factor
+						if (target == 0f)
+						{
+							for (; i < n; i++)
+							{
+								level *= factor;
+								if (level < IdleLevel)
+								{
+									level = 0f;
+									_stage = Stage.Idle;
+									levels[i++] = 0f;
+									break;
+								}
+								levels[i] = level;
+							}
+							_level = level;
+							break;
+						}
 						for (; i < n; i++)
 						{
 							target *= fall;
