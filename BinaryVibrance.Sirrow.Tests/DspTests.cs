@@ -383,6 +383,41 @@ public class DspTests
 	}
 
 	[Test]
+	public void Oversampling_is_the_same_to_the_bit_when_the_block_length_changes()
+	{
+		var noise = new Noise(1);
+		var input = new float[1000];
+		for (var i = 0; i < input.Length; i++)
+			input[i] = noise.Next();
+
+		// Longest, empty, shorter than the filter's history and either side of it, one after another
+		foreach (var factor in new[] { 2, 4 })
+		{
+			var (raised, output) = InBlocksOf(1);
+			var (mixedRaised, mixedOutput) = InBlocksOf(256, 0, 5, 1, 31, 0, 32, 33, 15, 100);
+			mixedRaised.ShouldBe(raised, $"factor {factor}, up");
+			mixedOutput.ShouldBe(output, $"factor {factor}, down");
+
+			(float[] Raised, float[] Output) InBlocksOf(params int[] lengths)
+			{
+				var oversampler = new Oversampler(factor, lengths.Max());
+				var up = new float[input.Length * factor];
+				var down = new float[input.Length];
+				var start = 0;
+				for (var b = 0; start < input.Length; b++)
+				{
+					var frames = Math.Min(lengths[b % lengths.Length], input.Length - start);
+					var there = up.AsSpan(start * factor, frames * factor);
+					oversampler.Up(input.AsSpan(start, frames), there);
+					oversampler.Down(there, down.AsSpan(start, frames));
+					start += frames;
+				}
+				return (up, down);
+			}
+		}
+	}
+
+	[Test]
 	public void An_oversampler_takes_only_2_or_4()
 	{
 		Should.Throw<ArgumentOutOfRangeException>(() => new Oversampler(3));
@@ -515,7 +550,7 @@ public class DspTests
 	}
 
 	[Test]
-	public void A_fall_and_a_steady_decay_fill_a_block_as_sample_by_sample()
+	public void Every_decay_fills_a_block_as_sample_by_sample()
 	{
 		foreach (var shape in new[]
 		{
@@ -523,6 +558,8 @@ public class DspTests
 			EnvelopeShape.Adsr(0.01f, 0.3f, 0.4f, 0.1f, steady: true),
 			EnvelopeShape.Adsr(0.01f, 0.3f, 0f, 0.1f, steady: true),
 			EnvelopeShape.Adsr(0.01f, 0.3f, 0.4f, 0.1f, fall: 0.8f),
+			EnvelopeShape.Adsr(0.01f, 0.3f, 0f, 0.1f),
+			EnvelopeShape.Adsr(0.01f, 0.3f, 0f, 0.1f, fall: 0.8f),
 		})
 		{
 			var one = new Envelope();
